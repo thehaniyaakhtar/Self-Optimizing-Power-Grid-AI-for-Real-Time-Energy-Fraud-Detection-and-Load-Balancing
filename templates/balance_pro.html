@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Load agent{% endblock %}
+{% block content %}
+<h1>Load-balancing agent</h1>
+<p class="lead">A reinforcement-learning agent delays flexible demand before a peak and runs it afterwards. These are the hardest three-day periods it wasn't trained on.</p>
+<form><label style="max-width:360px">Period<select name="period" onchange="this.form.submit()">{% for p in periods %}<option value="{{ loop.index0 }}"{% if loop.index0 == chosen %} selected{% endif %}>{{ p }}</option>{% endfor %}</select></label></form>
+<dl class="figures">
+  <div><dt>Overloaded hours</dt><dd>{{ summary.before.overload_hours }} → {{ summary.after.overload_hours }}</dd></div>
+  <div><dt>Highest load</dt><dd>{{ (summary.before.peak * 100)|round|int }}% → {{ (summary.after.peak * 100)|round|int }}%</dd></div>
+</dl>
+<div class="chart"><canvas id="load" role="img" aria-label="Load with and without the agent"></canvas></div>
+<h2>Energy waiting to be supplied</h2>
+<div class="chart" style="height:170px"><canvas id="backlog" role="img" aria-label="Delayed energy over time"></canvas></div>
+<p class="note">Nothing is switched off for good. Delayed energy is supplied later, and the agent can hold back at most 15% of the load in any hour.</p>
+
+<h2>All test days</h2>
+<div class="table"><table><thead><tr><th>Controller</th><th>Overloaded hours</th><th>Average peak</th></tr></thead><tbody>
+{% for name, r in results.items() if name != 'test_hours' %}<tr><td>{{ name }}</td><td>{{ r.overload_hours }}</td><td>{{ (r.average_peak * 100)|round|int }}%</td></tr>{% endfor %}
+</tbody></table></div>
+<p class="note">Out of {{ '{:,}'.format(results.test_hours) }} hours. Hiding the theft estimate from the agent makes almost no difference in this simulation, because it can see trouble coming from the load itself.</p>
+{% endblock %}
+{% block scripts %}<script>
+const hours = {{ hours|tojson }};
+loadChart("load", hours, [line("With the agent", {{ after|tojson }}, COLORS.main), line("No control", {{ before|tojson }}, COLORS.other), capacityLine(hours.length)]);
+const chart = loadChart("backlog", hours, [line("Delayed energy", {{ backlog|tojson }}, COLORS.main, { fill: "origin", backgroundColor: "rgba(63,199,168,.25)" })], { min: 0, title: { display: true, text: "Hours of capacity" }, ticks: { callback: (v) => v } });
+chart.options.plugins.legend.display = false;
+chart.options.plugins.tooltip.callbacks.label = (item) => `${item.parsed.y.toFixed(2)} hours of capacity`;
+chart.update();
+</script>{% endblock %}

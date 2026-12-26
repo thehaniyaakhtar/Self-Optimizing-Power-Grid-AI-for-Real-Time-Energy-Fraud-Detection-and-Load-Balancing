@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% set new = mode == 'signup' %}
+{% block title %}{{ 'Create an account' if new else 'Log in' }}{% endblock %}
+{% block content %}
+<h1>{{ 'Create an account' if new else 'Log in' }}</h1>
+<p class="lead">An account keeps a history of your bill checks.</p>
+<form method="post" class="narrow">
+  <label>Username<input name="username" autocomplete="username" minlength="3" maxlength="80" required value="{{ request.form.username or '' }}"></label>
+  <label>Password<input name="password" type="password" autocomplete="{{ 'new-password' if new else 'current-password' }}"{% if new %} minlength="8" maxlength="72"{% endif %} required></label>
+  <div><button class="primary">{{ 'Create account' if new else 'Log in' }}</button></div>
+</form>
+<p>{% if new %}Already have an account? <a href="{{ url_for('login') }}">Log in</a>{% else %}New here? <a href="{{ url_for('signup') }}">Create an account</a>{% endif %}</p>
+{% endblock %}

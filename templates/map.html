@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Zones{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='vendor/leaflet.css') }}">{% endblock %}
+{% block content %}
+<h1>Zones to watch</h1>
+<p class="lead">Forecast peaks for {{ date.strftime('%d %B') }}, busiest first.</p>
+<div class="table"><table><thead><tr><th>Zone</th><th>Status</th><th>Forecast peak</th><th>Peak hour</th><th>Estimated theft</th></tr></thead><tbody>
+{% for z in status %}<tr><td><a href="{{ url_for('forecast', zone=z.name) }}">{{ z.name }}</a></td><td class="level-{{ z.level }}">{{ z.level }}</td><td>{{ z.peak }}% of capacity</td><td>{{ '%02d:00'|format(z.hour) }}</td><td>{{ z.theft }}% of load</td></tr>{% endfor %}
+</tbody></table></div>
+<p class="note">High means a peak of 95% or more. Raised means 85% or more.</p>
+<div id="map"></div>
+<p class="note">Circles mark a rough location for each simulated zone, not real supply boundaries.</p>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='vendor/leaflet.js') }}"></script><script>
+const map = L.map("map", { scrollWheelZoom: false }).setView([19.08, 72.89], 11);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 18, attribution: "&copy; OpenStreetMap contributors" }).addTo(map);
+const levels = { High: "#e4523f", Raised: "#d9822b", Normal: "#178f76" };
+for (const zone of {{ status|tojson }}) {
+  L.circle([zone.lat, zone.lng], { radius: 2600, color: levels[zone.level], fillOpacity: 0.35 })
+    .bindTooltip(zone.name, { permanent: true, direction: "center" })
+    .bindPopup(`<strong>${zone.name}</strong><br>${zone.level}: ${zone.peak}% at ${String(zone.hour).padStart(2, "0")}:00`).addTo(map);
+}
+</script>{% endblock %}

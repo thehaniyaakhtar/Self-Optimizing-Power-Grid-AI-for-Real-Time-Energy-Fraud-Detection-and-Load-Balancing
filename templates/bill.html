@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}Check my bill{% endblock %}
+{% block content %}
+<h1>Is my electricity use normal?</h1>
+<p class="lead">Enter the units from your bill to compare them with similar homes in the simulation.</p>
+<form method="post">
+  <div class="fields">
+    <label>Units used this month (kWh)<input name="units" type="number" min="1" max="5000" step="any" required value="{{ form.units or '' }}" placeholder="For example 260"></label>
+    <label>People at home<input name="people" type="number" min="1" max="20" required value="{{ form.people or 4 }}"></label>
+    <label>Type of home<select name="home">{% for o in ['Apartment', 'Independent house', 'Chawl'] %}<option{% if form.home == o %} selected{% endif %}>{{ o }}</option>{% endfor %}</select></label>
+    <label>AC, geyser and heavy appliances<select name="appliances">{% for v, o in [('Low', 'Rarely'), ('Medium', 'Sometimes'), ('High', 'Every day')] %}<option value="{{ v }}"{% if form.appliances == v or (not form.appliances and v == 'Medium') %} selected{% endif %}>{{ o }}</option>{% endfor %}</select></label>
+  </div>
+  <button class="primary">Compare</button>
+</form>
+
+{% if result %}
+<p class="verdict {{ 'bad' if result.percentile >= 95 else 'good' if result.percentile < 80 else '' }}">
+  {% if result.percentile >= 95 %}Your use is unusually high for a home like yours.
+  {% elif result.percentile >= 80 %}Your use is on the high side.
+  {% else %}Your use looks normal.{% endif %}
+</p>
+<p>You used {{ result.units }} units. A typical similar home uses {{ result.typical }}, and most use between {{ result.low }} and {{ result.high }}.</p>
+{% set top = [result.high * 1.4, result.units * 1.1]|max %}
+<div class="scale" role="img" aria-label="{{ result.units }} units, where most similar homes use {{ result.low }} to {{ result.high }}">
+  <span style="left:{{ result.low / top * 100 }}%; width:{{ (result.high - result.low) / top * 100 }}%"></span>
+  <i style="left:{{ result.units / top * 100 }}%"></i><b style="left:{{ [[result.units / top * 100, 8]|max, 92]|min }}%">You: {{ result.units }}</b>
+</div>
+{% if result.percentile >= 80 %}
+<h2>What to check</h2>
+<ul>
+  <li>Switch everything off at the socket and watch the meter. If it still runs, ask your electricity company to check for a wiring fault or someone using your supply.</li>
+  <li>Look at whether the bill is an estimate and whether it covers more than a month.</li>
+  <li>An AC with a dirty filter or an old geyser can add a lot by itself.</li>
+</ul>
+{% endif %}
+<p class="note">Compared with {{ result.homes }} simulated homes. Real homes vary more than this.</p>
+{% endif %}
+
+{% if history %}
+<h2>Your earlier checks</h2>
+<div class="table"><table><thead><tr><th>Date</th><th>Units</th><th>Higher than</th></tr></thead><tbody>
+{% for check in history %}<tr><td>{{ check.created_at.strftime('%d %b %Y') }}</td><td>{{ check.units|round|int }}</td><td>{{ check.percentile }}% of similar homes</td></tr>{% endfor %}
+</tbody></table></div>
+{% elif not user %}<p class="note"><a href="{{ url_for('signup') }}">Create an account</a> to keep a history of your checks.</p>{% endif %}
+{% endblock %}
