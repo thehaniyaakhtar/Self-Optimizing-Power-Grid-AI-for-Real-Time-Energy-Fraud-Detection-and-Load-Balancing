@@ -1,71 +1,79 @@
-# load_bal/load_env.py
+"""A Gymnasium environment for shifting flexible demand on one transformer.
+
+Each step is an hour. The agent can delay some flexible use (cooling, water
+heating, EV charging) or let delayed use run. Nothing disappears: energy that is
+delayed has to be supplied later.
+"""
 import gymnasium as gym
-from gymnasium import spaces
 import numpy as np
-import pandas as pd
-import os
+from gymnasium import spaces
+
+FLEXIBLE_SHARE = 0.15     # of the load can be delayed in any hour
+MAX_BACKLOG = 0.6         # delayed energy, in hours of full capacity
+MAX_RELEASE = 0.2         # of capacity
+EPISODE_HOURS = 72
+OBSERVATION_NAMES = [
+    "metered load", "change since last hour", "hour (sin)", "hour (cos)", "temperature",
+    "renewables", "suspected theft", "delayed energy",
+]
+
+
+def observe(rows, step, backlog):
+    """What the agent sees. The true load isn't included, because meters miss
+    stolen power. The suspected theft share is, so it can allow for that."""
+    row, previous = rows[step], rows[max(step - 1, 0)]
+    angle = 2 * np.pi * row["hour_of_day"] / 24
+    return np.array([
+        row["metered_load"], (row["metered_load"] - previous["metered_load"]) * 5,
+        np.sin(angle), np.cos(angle), (row["temperature_c"] - 28) / 8,
+        row["renewable_contribution_percent"] / 40, row["fraud_share"] * 5, backlog / MAX_BACKLOG,
+    ], dtype=np.float32)
+
+
+def apply_action(load, backlog, action):
+    """Positive delays demand, negative releases it. Returns (new load, new backlog)."""
+    action = float(np.clip(action, -1, 1))
+    if action >= 0:
+        moved = min(action * FLEXIBLE_SHARE * load, MAX_BACKLOG - backlog)
+    else:
+        moved = -min(-action * MAX_RELEASE, backlog)
+    return load - moved, backlog + moved
+
 
 class LoadBalancingEnv(gym.Env):
-    def __init__(self, csv_path=None):
-        super().__init__()
-        
-        if csv_path and os.path.exists(csv_path):
-            df = pd.read_csv(csv_path)
-            required = [
-                'load_demand_kwh', 'transformer_load_percent', 'hour_of_day',
-                'temperature_c', 'humidity_percent', 'renewable_contribution_percent',
-                'frequency_hz', 'season_code'
-            ]
-            df = df[required]
-            self.data = df.to_dict('records')
-        else:
-            self.data = [{
-                "load_demand_kwh": 20, "transformer_load_percent": 70, "hour_of_day": 12,
-                "temperature_c": 28, "humidity_percent": 60, "renewable_contribution_percent": 15,
-                "frequency_hz": 0.5, "season_code": 0  # frequency_hz normalized
-            }] * 100
-        
-        self.current_step = 0
-        self.max_steps = len(self.data)
+    """rows is a list of dictionaries, one per hour, for a single zone."""
 
-        # MATCHES YOUR TRAINED MODEL'S BOUNDS
-        self.observation_space = spaces.Box(
-            low=np.array([0.0, 0.0, 0.0, -10.0, 0.0, 0.0, 0.0, 0.0]),
-            high=np.array([18.4, 150.0, 23.0, 50.0, 100.0, 30.0, 1.0, 2.0]),
-            dtype=np.float32
-        )
-        self.action_space = spaces.Box(low=-1.0, high=1.0, shape=(1,), dtype=np.float32)
+    metadata = {"render_modes": []}
+
+    def __init__(self, series, episode_hours=EPISODE_HOURS):
+        self.series = series
+        self.episode_hours = episode_hours
+        self.observation_space = spaces.Box(-5, 5, (len(OBSERVATION_NAMES),), np.float32)
+        self.action_space = spaces.Box(-1, 1, (1,), np.float32)
 
     def reset(self, seed=None, options=None):
         super().reset(seed=seed)
-        self.current_step = 0
-        return self._get_obs(), {}
-
-    def _get_obs(self):
-        r = self.data[self.current_step]
-        return np.array([
-            r["load_demand_kwh"] / 8,  # 0–18.4
-            r["transformer_load_percent"],
-            r["hour_of_day"],
-            r["temperature_c"],
-            r["humidity_percent"],
-            r["renewable_contribution_percent"],
-            (r["frequency_hz"] - 49.0) / 2.0,  # 49–51 → 0–1
-            r["season_code"]
-        ], dtype=np.float32)
+        rows = self.series[self.np_random.integers(len(self.series))]
+        # Always starts at midnight.
+        start = 24 * int(self.np_random.integers((len(rows) - self.episode_hours - 1) // 24 + 1))
+        self.rows = rows[start:start + self.episode_hours + 1]
+        self.step_number, self.backlog = 0, 0.0
+        return observe(self.rows, 0, 0.0), {}
 
     def step(self, action):
-        self.current_step += 1
-        done = self.current_step >= self.max_steps
-        load = self.data[self.current_step - 1]["load_demand_kwh"]
-        adjusted = load + action[0] * 10  # scale action
-        reward = -abs(adjusted - 25) - abs(action[0]) * 0.1
-        info = {
-            "adjusted_load": adjusted,
-            "transformer_load_percent": self.data[self.current_step - 1]["transformer_load_percent"],
-            "overload_count": 1 if adjusted > 40 else 0
-        }
-        return self._get_obs(), reward, done, False, info
+        row = self.rows[self.step_number]
+        load, self.backlog = apply_action(row["actual_load"], self.backlog, action[0])
 
-    def render(self):
-        pass
+        reward = -20.0 * max(load - 1.0, 0)           # overload: strong penalty
+        reward -= 3.0 * max(load - 0.9, 0)            # close to the limit: mild penalty
+        reward -= 0.05 * self.backlog                 # people are waiting
+        reward -= 0.02 * abs(float(action[0]))        # don't interfere without reason
+        if action[0] < 0:                             # run delayed use on clean power
+            reward += 0.05 * row["renewable_contribution_percent"] / 40 * min(1, self.backlog * 5)
+
+        self.step_number += 1
+        done = self.step_number >= self.episode_hours
+        if done:
+            reward -= 2.0 * self.backlog              # delayed use has to be supplied
+        info = {"load": load, "overload": load > 1.0}
+        return observe(self.rows, self.step_number, self.backlog), float(reward), done, False, info
