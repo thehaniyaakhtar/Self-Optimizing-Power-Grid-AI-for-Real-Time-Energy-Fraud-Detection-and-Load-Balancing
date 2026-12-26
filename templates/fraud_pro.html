@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}Theft model{% endblock %}
+{% block content %}
+<h1>Check a meter for theft</h1>
+<p class="lead">Enter readings from one home, or start from an example.</p>
+<div class="actions" style="margin-bottom:20px">{% for name in examples %}<button type="button" class="plain" data-example="{{ name }}">{{ name }}</button>{% endfor %}</div>
+<form id="form">
+  <div class="fields">
+    {% set units = {'voltage_v': 'V', 'current_a': 'A', 'active_power_kw': 'kW', 'reactive_power_kvar': 'kVAR', 'load_demand_kwh': 'kWh', 'deviation_neighborhood_ratio': '1 = same'} %}
+    {% for name in fields if name != 'load_spike_flag' %}
+    <label>{{ labels[name] }}{% if units[name] %} ({{ units[name] }}){% endif %}<input name="{{ name }}" type="number" step="any" min="{{ limits[name][0] }}" max="{{ limits[name][1] }}" required value="{{ typical[name]|round(2) }}"></label>
+    {% endfor %}
+    <label>Sudden spike this month<select name="load_spike_flag"><option value="0">No</option><option value="1">Yes</option></select></label>
+    <label>Type of home<select name="household_type">{% for o in ['Apartment', 'Independent house', 'Chawl'] %}<option{% if o == typical.household_type %} selected{% endif %}>{{ o }}</option>{% endfor %}</select></label>
+    <label>Appliance use<select name="appliance_usage_category">{% for o in ['Low', 'Medium', 'High'] %}<option{% if o == typical.appliance_usage_category %} selected{% endif %}>{{ o }}</option>{% endfor %}</select></label>
+  </div>
+  <button class="primary">Check readings</button>
+</form>
+<div id="result" aria-live="polite"></div>
+
+<h2>How reliable is it?</h2>
+<p>On homes it had never seen, {{ (metrics.precision * 100)|round|int }}% of those it flagged really were stealing, and it caught {{ (metrics.recall * 100)|round|int }}% of all theft. {{ (metrics.theft_rate * 100)|round|int }}% of homes in the test were stealing.</p>
+<p class="note">A flag is a reason to inspect a meter, never proof. These are simulated homes, and real theft is likely to be harder to spot.</p>
+{% endblock %}
+{% block scripts %}<script>
+const form = document.getElementById("form"), result = document.getElementById("result");
+const examples = {{ examples|tojson }};
+const add = (tag, text, className = "") => {
+  const element = Object.assign(document.createElement(tag), { textContent: text, className });
+  result.append(element);
+  return element;
+};
+document.querySelectorAll("[data-example]").forEach((button) => button.addEventListener("click", () => {
+  form.reset();
+  for (const [name, value] of Object.entries(examples[button.dataset.example])) form.elements[name].value = value;
+  form.requestSubmit();
+}));
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  let data;
+  try {
+    const response = await fetch(location.pathname, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(Object.fromEntries(new FormData(form))),
+    });
+    data = await response.json();
+  } catch {
+    data = { error: "The check didn't go through. Please try again." };
+  }
+  result.replaceChildren();
+  if (data.error) return add("p", data.error, "notice");
+  add("p", data.flagged ? "Worth inspecting" : "No sign of theft", `verdict ${data.flagged ? "bad" : "good"}`);
+  add("p", `Theft score ${Math.round(data.probability * 100)} out of 100. Homes at ${Math.round(data.threshold * 100)} or above are flagged.`);
+  if (data.reasons.length) {
+    add("p", "What raised the score most:");
+    const list = add("ul", "");
+    for (const reason of data.reasons) {
+      list.append(Object.assign(document.createElement("li"), { textContent: `${reason.feature} (+${Math.round(reason.effect * 100)})` }));
+    }
+  }
+});
+</script>{% endblock %}

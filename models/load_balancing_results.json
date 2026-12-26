@@ -1,0 +1,27 @@
+{
+  "No control": {
+    "overload_hours": 118,
+    "overload_energy": 6.563,
+    "average_peak": 0.988,
+    "left_delayed": 0.0
+  },
+  "Tuned rule": {
+    "overload_hours": 32,
+    "overload_energy": 1.611,
+    "average_peak": 0.958,
+    "left_delayed": 0.061
+  },
+  "PPO agent, theft signal hidden": {
+    "overload_hours": 13,
+    "overload_energy": 0.19,
+    "average_peak": 0.912,
+    "left_delayed": 0.076
+  },
+  "PPO agent": {
+    "overload_hours": 14,
+    "overload_energy": 0.194,
+    "average_peak": 0.91,
+    "left_delayed": 0.089
+  },
+  "test_hours": 4608
+}

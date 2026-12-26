@@ -24,6 +24,8 @@ instance/
 # DATA FILES (IMPORTANT)
 # =========================
 *.csv
+!data/households.csv
+!data/zone_loads.csv
 *.xlsx
 
 # If you WANT to keep sample datasets, comment above and use:
@@ -36,11 +38,6 @@ instance/
 *.joblib
 *.pkl
 
-# (If you want to keep trained models, comment above and use:)
-# !static/fraud_model_local.joblib
-# !static/scaler.joblib
-# !static/encoders.joblib
-# !static/blackout_model.joblib
 
 # =========================
 # LOGS
