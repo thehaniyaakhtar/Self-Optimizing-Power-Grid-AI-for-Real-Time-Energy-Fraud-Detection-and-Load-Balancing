@@ -3,6 +3,10 @@
 A simulated Mumbai grid where machine learning finds electricity theft, and a
 reinforcement-learning agent moves demand away from overloaded hours.
 
+**Built with:** Python, scikit-learn, Stable-Baselines3 (PPO), Gymnasium, PyTorch, Flask, SQLite, Chart.js
+
+![Load on one transformer over three days. Without control it passes 100% each evening; with the agent it stays near or below it](docs/screenshot.png)
+
 - **Theft detection:** a random forest that flags suspicious meters and says why.
 - **Load balancing:** a PPO agent, trained in a custom Gymnasium environment, that delays
   flexible demand such as cooling and water heating, then supplies it later.
